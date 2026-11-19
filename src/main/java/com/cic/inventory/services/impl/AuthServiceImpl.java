@@ -20,6 +20,8 @@ import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 
+import org.springframework.beans.factory.annotation.Value;
+
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -39,6 +41,9 @@ public class AuthServiceImpl implements AuthService {
     private final UserSessionRepository userSessionRepository;
     private final PasswordEncoder passwordEncoder;
     private final JwtService jwtService;
+
+    @Value("${auth.session-idle-timeout-minutes:15}")
+    private long sessionIdleTimeoutMinutes;
 
     @Override
     public AuthResponse login(LoginRequest request) {
@@ -121,6 +126,14 @@ public class AuthServiceImpl implements AuthService {
             session.setRevokedAt(Instant.now());
             userSessionRepository.save(session);
             throw new InventoryException("Session has expired", HttpStatus.UNAUTHORIZED);
+        }
+
+        Instant lastUsed = session.getLastUsedAt();
+        if (lastUsed != null
+                && lastUsed.plusSeconds(sessionIdleTimeoutMinutes * 60).isBefore(Instant.now())) {
+            session.setRevokedAt(Instant.now());
+            userSessionRepository.save(session);
+            throw new InventoryException("Session timed out due to inactivity", HttpStatus.UNAUTHORIZED);
         }
 
         String incomingHash = hashToken(request.refreshToken());
