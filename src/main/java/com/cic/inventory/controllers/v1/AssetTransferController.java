@@ -3,6 +3,7 @@ package com.cic.inventory.controllers.v1;
 import com.cic.inventory.controllers.AbstractController;
 import com.cic.inventory.dtos.AssetDTO;
 import com.cic.inventory.dtos.AssetTransferDTO;
+import com.cic.inventory.dtos.LocationTransferRequest;
 import com.cic.inventory.entities.Asset;
 import com.cic.inventory.entities.AssetTransfer;
 import com.cic.inventory.services.AssetTransferService;
@@ -38,6 +39,12 @@ public class AssetTransferController extends AbstractController {
     @PostMapping
     public ResponseEntity<AssetTransfer> createAssetTransfer(@Validated @RequestBody AssetTransferDTO assetDTO) {
         AssetTransfer assetTransfer = assetTransferService.createNewAssetTransfer(assetDTO);
+        return sendCreatedResponse(assetTransfer);
+    }
+
+    @PostMapping("/location-transfer")
+    public ResponseEntity<AssetTransfer> locationTransfer(@RequestBody LocationTransferRequest request) {
+        AssetTransfer assetTransfer =  assetTransferService.transferToNewLocation(request);
         return sendCreatedResponse(assetTransfer);
     }
 

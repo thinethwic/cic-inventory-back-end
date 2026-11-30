@@ -6,6 +6,7 @@ import com.cic.inventory.dtos.responses.AssetResponseDTO;
 import com.cic.inventory.dtos.responses.DashboardStatsDTO;
 import com.cic.inventory.dtos.responses.WarrantyExpiringDTO;
 import com.cic.inventory.entities.*;
+import com.cic.inventory.entities.types.AssetStatus;
 import com.cic.inventory.exceptions.InventoryException;
 import com.cic.inventory.repositories.AssetRepositories;
 import com.cic.inventory.repositories.EmployeeRepositories;
@@ -58,6 +59,12 @@ public class AssetServiceImpl implements AssetService {
             if (assetDTO.getAssignedToId() != null) {
                 employee = employeeRepositories.findById(assetDTO.getAssignedToId())
                         .orElseThrow(() -> new InventoryException("Employee not found", HttpStatus.NOT_FOUND));
+            }
+
+            String serial = normalizeSerial(assetDTO.getSerialNo());
+            assetDTO.setSerialNo(serial);
+            if (serial != null && assetRepositories.existsBySerialNoAndStatusNot(serial, AssetStatus.TRANSFERRED)) {
+                throw new InventoryException("Serial number already exists", HttpStatus.CONFLICT);
             }
 
             Asset asset = modelMapper.map(assetDTO, Asset.class);
@@ -155,7 +162,8 @@ public class AssetServiceImpl implements AssetService {
     @Override
     @Cacheable(value = "assets", key = "'stats_' + #locationName + '_' + #departmentName")
     public DashboardStatsDTO getDashboardStats(String locationName, String departmentName) {
-        long total = assetRepositories.count(AssetSpecifications.build(locationName, departmentName, null, null, null, null));
+        long total = assetRepositories.count(AssetSpecifications.build(locationName, departmentName, null, null, null, null))
+                - assetRepositories.count(AssetSpecifications.build(locationName, departmentName, null, "TRANSFERRED", null, null));
         long assigned = assetRepositories.count(AssetSpecifications.build(locationName, departmentName, null, "ASSIGNED", null, null));
         long inRepair = assetRepositories.count(AssetSpecifications.build(locationName, departmentName, null, "MAINTENANCE", null, null));
         long disposed = assetRepositories.count(AssetSpecifications.build(locationName, departmentName, null, "RETIRED", null, null));
@@ -221,6 +229,16 @@ public class AssetServiceImpl implements AssetService {
             Supplier supplier = supplierRepositories.findById(assetUpdateDTO.getSupplierId())
                     .orElseThrow(() -> new InventoryException("Supplier not found", HttpStatus.NOT_FOUND));
 
+            if (existing.getStatus() == AssetStatus.TRANSFERRED) {
+                throw new InventoryException("Transferred assets cannot be edited", HttpStatus.BAD_REQUEST);
+            }
+            String serial = normalizeSerial(assetUpdateDTO.getSerialNo());
+            assetUpdateDTO.setSerialNo(serial);
+            if (serial != null && assetRepositories.existsBySerialNoAndStatusNotAndIdNot(
+                    serial, AssetStatus.TRANSFERRED, id)) {
+                throw new InventoryException("Serial number already exists", HttpStatus.CONFLICT);
+            }
+
             modelMapper.map(assetUpdateDTO, existing);
 
             existing.setLocation(location);
@@ -260,6 +278,7 @@ public class AssetServiceImpl implements AssetService {
         return assetRepositories.findByBarcode(trimmed)
                 .or(() -> assetRepositories.findBySerialNo(trimmed))
                 .or(() -> assetRepositories.findByAssetCode(trimmed))
+                .or(() -> assetRepositories.findBySerialNoAndStatusNot(trimmed, AssetStatus.TRANSFERRED))
                 .orElseThrow(() -> new InventoryException(
                         "Asset not found for scan code: " , HttpStatus.NOT_FOUND));
     }
@@ -303,6 +322,10 @@ public class AssetServiceImpl implements AssetService {
         }
 
         return dto;
+    }
+
+    private String normalizeSerial(String s) {
+        return (s == null || s.isBlank()) ? null : s.trim();
     }
 
 }

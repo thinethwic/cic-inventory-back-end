@@ -1,6 +1,7 @@
 package com.cic.inventory.repositories;
 
 import com.cic.inventory.entities.Asset;
+import com.cic.inventory.entities.types.AssetStatus;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -65,6 +66,14 @@ public interface AssetRepositories extends JpaRepository<Asset, Long>, JpaSpecif
     @Query("SELECT a.status, COUNT(a) FROM Asset a GROUP BY a.status")
     List<Object[]> countByStatusGroup();
 
-    @Query("SELECT a.category, COUNT(a) FROM Asset a GROUP BY a.category")
+    @Query("select a.category, count(a) from Asset a " +
+            "where a.status <> com.cic.inventory.entities.types.AssetStatus.TRANSFERRED " +
+            "group by a.category")
     List<Object[]> countByCategoryGroup();
+
+    boolean existsByAssetCode(String assetCode);
+
+    boolean existsBySerialNoAndStatusNot(String serialNo, AssetStatus status);
+    boolean existsBySerialNoAndStatusNotAndIdNot(String serialNo, AssetStatus status, Long id);
+    Optional<Asset> findBySerialNoAndStatusNot(String serialNo, AssetStatus status);
 }

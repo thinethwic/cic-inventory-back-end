@@ -2,10 +2,12 @@ package com.cic.inventory.services.impl;
 
 
 import com.cic.inventory.dtos.AssetTransferDTO;
+import com.cic.inventory.dtos.LocationTransferRequest;
 import com.cic.inventory.entities.Asset;
 import com.cic.inventory.entities.AssetTransfer;
 import com.cic.inventory.entities.Employee;
 import com.cic.inventory.entities.Location;
+import com.cic.inventory.entities.types.AssetStatus;
 import com.cic.inventory.exceptions.InventoryException;
 import com.cic.inventory.repositories.AssetRepositories;
 import com.cic.inventory.repositories.AssetTransferRepositories;
@@ -15,10 +17,12 @@ import com.cic.inventory.services.AssetTransferService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.modelmapper.ModelMapper;
+import org.springframework.cache.annotation.CacheEvict;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 @Service
 @Slf4j
@@ -122,6 +126,81 @@ public class AssetTransferServiceImpl implements AssetTransferService {
             log.error("Failed to delete asset transfer id={}", id, e);
             throw new InventoryException("Failed to delete asset transfer", HttpStatus.INTERNAL_SERVER_ERROR);
         }
+    }
+
+    @Override
+    @Transactional
+    @CacheEvict(value = "assets", allEntries = true)
+    public AssetTransfer transferToNewLocation(LocationTransferRequest req) {
+        Asset old = assetRepositories.findById(req.getAssetId())
+                .orElseThrow(() -> new InventoryException("Asset not found", HttpStatus.NOT_FOUND));
+        if (old.getStatus() == AssetStatus.TRANSFERRED) {
+            throw new InventoryException("This asset has already been transferred", HttpStatus.CONFLICT);
+        }
+
+        // New asset code typed by the user
+        String newCode = req.getNewAssetCode() == null ? "" : req.getNewAssetCode().trim();
+        if (newCode.isEmpty()) {
+            throw new InventoryException("New asset code is required", HttpStatus.BAD_REQUEST);
+        }
+        if (assetRepositories.existsByAssetCode(newCode)) {
+            throw new InventoryException("Asset code already exists", HttpStatus.CONFLICT);
+        }
+
+        Location toLoc = locationRepositories.findById(req.getToLocationId())
+                .orElseThrow(() -> new InventoryException("Location not found", HttpStatus.NOT_FOUND));
+        if (old.getLocation() != null && old.getLocation().getId().equals(toLoc.getId())) {
+            throw new InventoryException("Asset is already at this location", HttpStatus.BAD_REQUEST);
+        }
+
+        Employee toEmp = null;
+        if (req.getToEmployeeId() != null) {
+            toEmp = employeeRepositories.findById(req.getToEmployeeId())
+                    .orElseThrow(() -> new InventoryException("Employee not found", HttpStatus.NOT_FOUND));
+        }
+
+        Employee fromEmp = old.getAssignedTo();
+        Location fromLoc = old.getLocation();
+
+        // 1. New asset: copy of the details with the typed code, new location and employee
+        Asset copy = new Asset();
+        copy.setAssetCode(newCode);
+        copy.setCategory(old.getCategory());
+        copy.setBrand(old.getBrand());
+        copy.setModel(old.getModel());
+        copy.setSerialNo(old.getSerialNo());
+        copy.setPurchaseDate(old.getPurchaseDate());
+        copy.setWarrantyEnd(old.getWarrantyEnd());
+        copy.setAssetValue(old.getAssetValue());
+        copy.setSupplier(old.getSupplier());          // supplier_id is NOT NULL
+        copy.setLocation(toLoc);
+        copy.setAssignedTo(toEmp);
+        copy.setStatus(toEmp != null ? AssetStatus.ASSIGNED : AssetStatus.AVAILABLE);
+        copy.setTransferredFrom(old);                 // barcode and qrCode left empty on purpose
+        Asset savedCopy = assetRepositories.save(copy);
+
+        // 2. Old asset: keep every detail, only flag the status
+        old.setStatus(AssetStatus.TRANSFERRED);
+        assetRepositories.save(old);
+
+        // 3. Transfer log
+        boolean employeeChanged = "both".equalsIgnoreCase(req.getTransferType());
+        AssetTransfer t = new AssetTransfer();
+        t.setAsset(old);
+        t.setNewAsset(savedCopy);
+        t.setTransferType(req.getTransferType());
+        t.setTransferDate(req.getTransferDate());
+        t.setReason(req.getReason());
+        t.setFromLocation(fromLoc);
+        t.setToLocation(toLoc);
+        t.setFromEmployee(employeeChanged ? fromEmp : null);
+        t.setToEmployee(employeeChanged ? toEmp : null);
+        t.setTransferNote(String.format(
+                "Transferred from %s (%s) to %s (%s). New asset %s created; %s kept as Transferred.",
+                fromLoc != null ? fromLoc.getName() : "no location", old.getAssetCode(),
+                toLoc.getName(), savedCopy.getAssetCode(),
+                savedCopy.getAssetCode(), old.getAssetCode()));
+        return assetTransferRepositories.save(t);
     }
 
     // ── Private helpers ───────────────────────────────────────────────────────

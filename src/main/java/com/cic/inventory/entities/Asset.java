@@ -43,7 +43,7 @@ public class Asset {
     @Column(name = "model")
     private String model;
 
-    @Column(name = "serial_no", unique = true)
+    @Column(name = "serial_no")
     private String serialNo;
 
     @Enumerated(EnumType.STRING)
@@ -94,4 +94,11 @@ public class Asset {
 
     @Column(name = "asset_value", precision = 15, scale = 2)
     private BigDecimal assetValue;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "transferred_from_asset_id")
+    @JsonIgnore
+    @ToString.Exclude
+    @EqualsAndHashCode.Exclude
+    private Asset transferredFrom;
 }

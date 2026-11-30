@@ -6,4 +6,5 @@ public enum AssetStatus {
     MAINTENANCE,
     RETIRED,
     DAMAGED,
+    TRANSFERRED
 }

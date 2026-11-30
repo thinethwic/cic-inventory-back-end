@@ -54,6 +54,13 @@ public class AssetTransfer {
     @Column(name = "created_at", nullable = false, updatable = false)
     private Date createdAt;
 
+    @ManyToOne(fetch = FetchType.EAGER)
+    @JoinColumn(name = "new_asset_id", nullable = true)
+    private Asset newAsset;
+
+    @Column(name = "transfer_note", length = 500)
+    private String transferNote;
+
     @UpdateTimestamp
     @Column(name = "updated_at")
     private Date updatedAt;
